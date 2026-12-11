@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Stores map · My Khata</title>
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  html,body{margin:0;height:100%;font-family:Inter,system-ui,sans-serif;background:#f4f4f5;color:#111}
+  #top{display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:#fff;border-bottom:1px solid #e4e4e7}
+  #top b{font-size:16px} #top span{font-size:12px;color:#666}
+  #map{height:56%;width:100%}
+  #list{height:calc(44% - 52px);overflow:auto;padding:10px 12px}
+  .st{background:#fff;border:1px solid #e4e4e7;border-radius:12px;padding:10px 12px;margin-bottom:8px;cursor:pointer}
+  .st b{display:block;font-size:14px} .st small{color:#666}
+  .me{background:#2563eb;color:#fff;border-radius:50%;width:16px;height:16px;border:3px solid #fff;box-shadow:0 0 0 2px #2563eb}
+</style>
+</head>
+<body>
+<div id="top"><b>Stores &amp; your location</b><span id="info">Loading…</span></div>
+<div id="map"></div>
+<div id="list"></div>
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script>
+(function () {
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const read = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch (e) { return d; } };
+  const map = L.map('map').setView([30.37, 69.34], 5);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(map);
+  let layer = L.layerGroup().addTo(map), me = null, shops = read('kh_shops_cache', []);
+
+  function draw() {
+    layer.clearLayers();
+    const pts = [];
+    const good = shops.filter(s => isFinite(parseFloat(s.lat)) && isFinite(parseFloat(s.lng)));
+    good.forEach(s => {
+      const p = [parseFloat(s.lat), parseFloat(s.lng)]; pts.push(p);
+      L.marker(p).addTo(layer).bindPopup('<b>' + esc(s.shop_name || s.username) + '</b><br>' + esc(String(s.username || '').toUpperCase()) + (s.city ? ' · ' + esc(s.city) : '') + '<br>' + (s.products || []).length + ' products');
+    });
+    if (me) { pts.push(me); L.marker(me, { icon: L.divIcon({ className: '', html: '<div class="me"></div>', iconSize: [16, 16] }) }).addTo(layer).bindPopup('You are here'); }
+    if (pts.length) map.fitBounds(pts, { padding: [40, 40], maxZoom: 13 });
+    $('info').textContent = good.length + ' of ' + shops.length + ' stores on map' + (me ? ' · your location shown' : '');
+    $('list').innerHTML = shops.map((s, i) => '<div class="st" data-i="' + i + '"><b>' + esc(s.shop_name || s.username) + '</b><small>' + esc(String(s.username || '').toUpperCase()) + (s.city ? ' · ' + esc(s.city) : '') + ' · ' + (s.products || []).length + ' products</small></div>').join('') || '<div class="st">No stores yet.</div>';
+  }
+  $('list').onclick = e => {
+    const c = e.target.closest('.st'); if (!c) return;
+    const s = shops[+c.dataset.i], p = s && [parseFloat(s.lat), parseFloat(s.lng)];
+    if (p && isFinite(p[0]) && isFinite(p[1])) map.setView(p, 15);
+  };
+
+  const g = read('kh_geo3', null);
+  if (g && g.lat != null && g.lng != null) me = [g.lat, g.lng];
+  draw();
+  if (navigator.geolocation) navigator.geolocation.getCurrentPosition(p => { me = [p.coords.latitude, p.coords.longitude]; draw(); }, () => {}, { timeout: 8000 });
+  try {
+    const C = window.KHATA_CFG || {};
+    const sb = supabase.createClient(C.URL, C.KEY);
+    sb.rpc('public_shops').then(r => { if (!r.error && r.data) { shops = r.data; localStorage.setItem('kh_shops_cache', JSON.stringify(shops)); draw(); } });
+  } catch (e) {}
+})();
+</script>
+</body>
+</html>
